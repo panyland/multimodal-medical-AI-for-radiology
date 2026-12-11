@@ -43,3 +43,9 @@ Supersedes the segmentation/pretraining parts of "Datasets" above.
 - Stratified by tumour-volume tertile: tumour size drives Dice, and 20 test cases is too few to trust a plain random draw.
 - Low-data subsets `train_5` ⊂ `train_10` ⊂ `train`, 3 independent draws each, so the benchmark reports mean ± spread instead of one lucky or unlucky set of scans.
 - MAE pretraining may use `train` and the 32 `unlabelled` cases, never `val` or `test`, even though it uses no labels.
+
+## 2026-12-11: Data loading and caching
+**Status:** decided
+- Preprocessed volumes are cached on disk with MONAI `PersistentDataset` in `data/processed/` (~150 MB per case). Only the random 96³ cropping runs each epoch. Chosen over an in-RAM cache because the machine has 15 GB RAM.
+- The cache directory name contains the preprocessing constants (spacing, HU window, body threshold), because MONAI keys the cache by file path only; changing a constant starts a fresh cache.
+- Default training batch: 2 volumes × 2 crops = 4 patches of 96³. A starting value, to be revisited once the model's memory use is known.

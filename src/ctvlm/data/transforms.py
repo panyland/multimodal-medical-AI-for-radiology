@@ -50,16 +50,20 @@ def get_preprocess_transforms(keys=("image", "label")) -> Compose:
     ])
 
 
-def get_train_transforms(num_samples: int = 2) -> Compose:
-    """Preprocessing + random CROP_SIZE patches, half centred on tumour, half elsewhere.
+def get_crop_transforms(num_samples: int = 2) -> Compose:
+    """Random CROP_SIZE patches from a preprocessed volume, half centred on tumour, half elsewhere.
 
     Returns a list of `num_samples` dicts per input volume.
     """
     return Compose([
-        get_preprocess_transforms(),
         SpatialPadd(keys=("image", "label"), spatial_size=CROP_SIZE),  # in case a dim < 96
         RandCropByPosNegLabeld(
             keys=("image", "label"), label_key="label", spatial_size=CROP_SIZE,
             pos=1, neg=1, num_samples=num_samples, image_key="image",
         ),
     ])
+
+
+def get_train_transforms(num_samples: int = 2) -> Compose:
+    """Preprocessing + random crops in one pipeline (no caching; see msd_lung.py for cached loaders)."""
+    return Compose([get_preprocess_transforms(), get_crop_transforms(num_samples)])
