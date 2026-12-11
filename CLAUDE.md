@@ -1,7 +1,7 @@
 # Project: 3D Multimodal Medical AI
 
 3D self-supervised CT encoder (MAE) → low-data segmentation benchmark → 3D vision-language report generation.
-Plan: `medical_ai_portfolio_project_plan.md`. Decisions: `DECISIONS.md`.
+Overview and status: `README.md`. Decisions: `DECISIONS.md`.
 
 ## Development workflow (follow strictly)
 
