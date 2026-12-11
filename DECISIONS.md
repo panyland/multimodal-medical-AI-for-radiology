@@ -36,3 +36,10 @@ Supersedes the segmentation/pretraining parts of "Datasets" above.
 - Crop to body bounding box (> -500 HU) to drop surrounding air.
 - Training crops: 96³ via `RandCropByPosNegLabeld`, pos:neg = 1:1, because tumours are a median 0.011% of the volume.
 - Importable code lives in an installable package `src/ctvlm/` (hatchling build); `scripts/` holds entry points.
+
+## 2026-12-11: MSD Lung data split
+**Status:** decided
+- 63 labelled cases split 20 test / 8 val / 35 train, fixed in `splits/msd_lung.json` (seed 0, written by `scripts/make_msd_lung_split.py`). MSD's own `imagesTs` has no public masks, so the test set is carved from the labelled cases.
+- Stratified by tumour-volume tertile: tumour size drives Dice, and 20 test cases is too few to trust a plain random draw.
+- Low-data subsets `train_5` ⊂ `train_10` ⊂ `train`, 3 independent draws each, so the benchmark reports mean ± spread instead of one lucky or unlucky set of scans.
+- MAE pretraining may use `train` and the 32 `unlabelled` cases, never `val` or `test`, even though it uses no labels.
