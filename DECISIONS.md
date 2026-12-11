@@ -49,3 +49,11 @@ Supersedes the segmentation/pretraining parts of "Datasets" above.
 - Preprocessed volumes are cached on disk with MONAI `PersistentDataset` in `data/processed/` (~150 MB per case). Only the random 96³ cropping runs each epoch. Chosen over an in-RAM cache because the machine has 15 GB RAM.
 - The cache directory name contains the preprocessing constants (spacing, HU window, body threshold), because MONAI keys the cache by file path only; changing a constant starts a fresh cache.
 - Default training batch: 2 volumes × 2 crops = 4 patches of 96³. A starting value, to be revisited once the model's memory use is known.
+
+## 2026-12-11: Segmentation model and encoder size
+**Status:** tentative (encoder size); decided (the rest)
+- Segmentation model: MONAI `UNETR`, patch size 16³ (216 tokens per 96³ crop), 12 transformer layers. MONAI's matching `MaskedAutoEncoderViT` will be used for pretraining so encoder weights transfer directly.
+- Encoder size: ViT-Small (width 384, 6 heads, 22.9 M parameters) over ViT-Base (width 768, 12 heads, 88.4 M). **Why:** the pretraining pool is small and fine-tuning uses 5–10 scans, so a smaller encoder is less likely to memorise; MAE pretraining on the GTX 1070 should also be several times cheaper (not yet measured). Trade-off: narrower tokens for the language model. Tentative: revisit if the CT-RATE subset is large and pretraining is fast. Both sizes are defined in `src/ctvlm/models/unetr.py`.
+- Loss: Dice + cross-entropy (`DiceCELoss`), Dice on the tumour channel only and computed over the whole batch, since half the patches contain no tumour.
+- Batch size confirmed: 4 patches of 96³ uses 5.3 GB (Small) or 6.4 GB (Base) of the 1070's 8 GB, at about 1.1–1.2 s per training step.
+- Overfitting one batch needs lr 1e-3 and ~400 steps: the loss plateaus near 1.0 for ~125 steps (model predicts all background) before the tumour emerges. Final loss 0.027, Dice 0.996.
