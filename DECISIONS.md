@@ -57,3 +57,13 @@ Supersedes the segmentation/pretraining parts of "Datasets" above.
 - Loss: Dice + cross-entropy (`DiceCELoss`), Dice on the tumour channel only and computed over the whole batch, since half the patches contain no tumour.
 - Batch size confirmed: 4 patches of 96³ uses 5.3 GB (Small) or 6.4 GB (Base) of the 1070's 8 GB, at about 1.1–1.2 s per training step.
 - Overfitting one batch needs lr 1e-3 and ~400 steps: the loss plateaus near 1.0 for ~125 steps (model predicts all background) before the tumour emerges. Final loss 0.027, Dice 0.996.
+
+## 2026-12-12: CT-RATE subset
+**Status:** decided
+- Training subset: the first 1,000 chest scans of the CT-RATE training set (825 patients, 197 GB raw). Used for MAE pretraining and for training the report generator.
+- Report test set: the first 100 chest scans of CT-RATE's official validation set (86 patients, 20 GB raw), never used in pretraining or training. **Why:** these are separate patients by construction, and published work reports on the same validation set.
+- Files come from `train_fixed` / `valid_fixed` (CT-RATE v2): HU correction already applied and spacing stored in the NIfTI header, so no slope/intercept fix from the metadata table is needed.
+- One reconstruction per scan: the lowest-numbered one that is not in `no_chest_*.txt` (the lists of brain scans). Reconstructions of one scan share anatomy and report, so more of them would add disk use but little information.
+- Any further split of CT-RATE is made by patient, not by scan: 2,638 of the 20,000 training patients have more than one scan, and repeat scans of a patient are near-duplicates.
+- Licence CC-BY-NC-SA 4.0 with no redistribution: scans, slices and report text stay out of the repository, and preprocessed data uploaded for cloud training must stay private.
+- Written by `scripts/download_ct_rate.py` into `data/raw/CT-RATE/`.

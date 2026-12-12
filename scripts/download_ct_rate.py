@@ -1,10 +1,11 @@
-"""Download the CT-RATE tables and a few volumes, then print what each volume looks like.
+"""Download a CT-RATE subset: the split's tables and the first N scans, one volume per scan.
 
-Pilot for choosing the subset size: measures file size, download time, shape and spacing.
+Prints file size and download time per volume; the first few are also opened to show
+shape, spacing, HU range and report, and plotted. Re-running skips files already present.
 Needs a Hugging Face login with access to the gated dataset (`uv run hf auth login`).
 
 Usage:
-    uv run python scripts/download_ct_rate.py [--root data/raw/CT-RATE] [--num-scans 5]
+    uv run python scripts/download_ct_rate.py [--split train] [--num-scans 5] [--inspect 5]
 """
 
 import argparse
@@ -21,14 +22,21 @@ import numpy as np
 from huggingface_hub import hf_hub_download
 
 REPO = "ibrahimhamamci/CT-RATE"
-VOLUME_DIR = "dataset/train_fixed"  # v2: HU correction applied, spacing in the NIfTI header
-REPORTS = "dataset/radiology_text_reports/train_reports.csv"
-TABLES = [
-    REPORTS,
-    "dataset/metadata/train_metadata.csv",
-    "dataset/multi_abnormality_labels/train_predicted_labels.csv",
-    "dataset/metadata/no_chest_train.txt",  # series that are brain scans, to be skipped
-]
+# Table paths per split. CT-RATE's own file names mix "valid" and "validation".
+TABLES = {
+    "train": {
+        "reports": "dataset/radiology_text_reports/train_reports.csv",
+        "metadata": "dataset/metadata/train_metadata.csv",
+        "labels": "dataset/multi_abnormality_labels/train_predicted_labels.csv",
+        "no_chest": "dataset/metadata/no_chest_train.txt",  # brain scans, to be skipped
+    },
+    "valid": {
+        "reports": "dataset/radiology_text_reports/validation_reports.csv",
+        "metadata": "dataset/metadata/validation_metadata.csv",
+        "labels": "dataset/multi_abnormality_labels/valid_predicted_labels.csv",
+        "no_chest": "dataset/metadata/no_chest_valid.txt",
+    },
+}
 LUNG_WINDOW = (-1350, 150)  # HU display window (level -600, width 1500)
 
 
@@ -54,53 +62,68 @@ def pick_volumes(reports: dict[str, dict], no_chest: set[str], num_scans: int) -
 
 
 def repo_path(volume: str) -> str:
-    """'train_12_a_2.nii.gz' -> 'dataset/train_fixed/train_12/train_12_a/train_12_a_2.nii.gz'."""
+    """'train_12_a_2.nii.gz' -> 'dataset/train_fixed/train_12/train_12_a/train_12_a_2.nii.gz'.
+
+    The '_fixed' folders hold CT-RATE v2: HU correction applied, spacing in the NIfTI header.
+    """
+    split = volume.split("_")[0]  # 'train' or 'valid'
     patient, scan, _ = split_name(volume)
-    return f"{VOLUME_DIR}/train_{patient}/train_{patient}_{scan}/{volume}"
+    return f"dataset/{split}_fixed/{split}_{patient}/{split}_{patient}_{scan}/{volume}"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("data/raw/CT-RATE"))
+    parser.add_argument("--split", choices=list(TABLES), default="train")
     parser.add_argument("--num-scans", type=int, default=5)
-    parser.add_argument("--out", type=Path, default=Path("outputs/ct_rate_pilot.png"))
+    parser.add_argument("--inspect", type=int, default=5, help="volumes to open and plot")
     args = parser.parse_args()
 
-    tables = {t: fetch(t, args.root) for t in TABLES}
-    with open(tables[REPORTS], newline="") as f:
+    tables = {name: fetch(path, args.root) for name, path in TABLES[args.split].items()}
+    with open(tables["reports"], newline="") as f:
         reports = {row["VolumeName"]: row for row in csv.DictReader(f)}
-    no_chest = {Path(line).name for line in tables[TABLES[3]].read_text().split()}
+    no_chest = {Path(line).name for line in tables["no_chest"].read_text().split()}
     volumes = pick_volumes(reports, no_chest, args.num_scans)
-    print(f"{len(reports)} volumes with reports, {len(no_chest)} listed as non-chest; "
-          f"downloading {len(volumes)}\n")
+    inspected = volumes[: args.inspect]
+    print(f"{args.split}: {len(reports)} volumes with reports, {len(no_chest)} listed as "
+          f"non-chest; downloading {len(volumes)}\n")
 
     print(f"{'volume':20s} {'MB':>6s} {'sec':>6s} {'shape':16s} {'spacing (mm)':20s} "
           f"{'orient':6s} {'HU min':>7s} {'HU max':>7s}")
-    fig, axes = plt.subplots(1, len(volumes), figsize=(4 * len(volumes), 4.4), squeeze=False)
-    for ax, volume in zip(axes[0], volumes):
+    fig, axes = plt.subplots(1, max(len(inspected), 1), figsize=(4 * max(len(inspected), 1), 4.4))
+    axes = np.atleast_1d(axes)
+    total_mb = total_seconds = 0.0
+    for i, volume in enumerate(volumes):
         start = time.perf_counter()
         path = fetch(repo_path(volume), args.root)
         seconds = time.perf_counter() - start  # near zero if the file was already downloaded
+        megabytes = path.stat().st_size / 1e6
+        total_mb += megabytes
+        total_seconds += seconds
+        line = f"{volume.removesuffix('.nii.gz'):20s} {megabytes:6.0f} {seconds:6.1f}"
 
-        img = nib.load(path)
-        data = np.asanyarray(img.dataobj)  # (X, Y, Z), header slope/intercept applied
-        spacing = tuple(round(float(s), 3) for s in img.header.get_zooms()[:3])
-        print(f"{volume.removesuffix('.nii.gz'):20s} {path.stat().st_size / 1e6:6.0f} "
-              f"{seconds:6.1f} {str(data.shape):16s} {str(spacing):20s} "
-              f"{''.join(nib.aff2axcodes(img.affine)):6s} {int(data.min()):7d} {int(data.max()):7d}")
+        if i < len(inspected):
+            img = nib.load(path)
+            data = np.asanyarray(img.dataobj)  # (X, Y, Z), header slope/intercept applied
+            spacing = tuple(round(float(s), 3) for s in img.header.get_zooms()[:3])
+            line += (f" {str(data.shape):16s} {str(spacing):20s} "
+                     f"{''.join(nib.aff2axcodes(img.affine)):6s} "
+                     f"{int(data.min()):7d} {int(data.max()):7d}")
+            # Middle axial slice; transposed so the first array axis runs left-right on screen.
+            axes[i].imshow(data[:, :, data.shape[2] // 2].T, cmap="gray", origin="lower",
+                           vmin=LUNG_WINDOW[0], vmax=LUNG_WINDOW[1])
+            axes[i].set_title(volume.removesuffix(".nii.gz"))
+            axes[i].axis("off")
+        print(line, flush=True)
 
-        # Middle axial slice; transposed so the first array axis runs left-right on screen.
-        ax.imshow(data[:, :, data.shape[2] // 2].T, cmap="gray", origin="lower",
-                  vmin=LUNG_WINDOW[0], vmax=LUNG_WINDOW[1])
-        ax.set_title(volume.removesuffix(".nii.gz"))
-        ax.axis("off")
-
-    args.out.parent.mkdir(parents=True, exist_ok=True)
+    print(f"\n{len(volumes)} volumes, {total_mb / 1000:.1f} GB, {total_seconds / 60:.1f} min")
+    out = Path("outputs") / f"ct_rate_{args.split}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
     fig.tight_layout()
-    fig.savefig(args.out, dpi=110)
-    print(f"\nSaved {args.out}")
+    fig.savefig(out, dpi=110)
+    print(f"Saved {out}")
 
-    for volume in volumes:
+    for volume in inspected:
         report = reports[volume]
         print(f"\n--- {volume}\nFindings: {report['Findings_EN'].strip()}\n"
               f"Impression: {report['Impressions_EN'].strip()}")
