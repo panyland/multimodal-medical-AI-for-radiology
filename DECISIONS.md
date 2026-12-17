@@ -67,3 +67,11 @@ Supersedes the segmentation/pretraining parts of "Datasets" above.
 - Any further split of CT-RATE is made by patient, not by scan: 2,638 of the 20,000 training patients have more than one scan, and repeat scans of a patient are near-duplicates.
 - Licence CC-BY-NC-SA 4.0 with no redistribution: scans, slices and report text stay out of the repository, and preprocessed data uploaded for cloud training must stay private.
 - Written by `scripts/download_ct_rate.py` into `data/raw/CT-RATE/`.
+
+## 2026-12-17: CT-RATE preprocessing and storage
+**Status:** decided
+- Same deterministic steps as MSD Lung (`get_preprocess_transforms`), run ahead of time by `scripts/preprocess_ct_rate.py`, because decoding and resampling raw scans (up to 1024×1024 per slice) is too slow to repeat every epoch.
+- One float16 `.npy` per scan, (X, Y, Z) in RAS order, about 25–37 MB each in the first scans. **Why:** half the size of float32, which also shortens the cloud upload; the rounding error is at most ~0.5 HU. Uncompressed `.npy` can be memory-mapped, so a 96³ crop does not load the whole volume.
+- The affine is not stored: pretraining and report generation do not need it, and the raw files still have it.
+- Raw scans are kept after preprocessing, as disk space allows.
+- One scan at a time by default: a 1024×1024×365 scan peaks at ~6 GB of the machine's 15 GB RAM.
