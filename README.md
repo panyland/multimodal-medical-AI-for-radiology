@@ -79,7 +79,8 @@ The low-data subsets (5 and 10 scans) are each drawn three times, so results can
 | Preprocessing transforms | Done |
 | Fixed train / val / test split | Done |
 | Cached datasets and DataLoaders | Done |
-| CT-RATE subset download and preprocessing | Not started |
+| UNETR model and overfit-one-batch check | Done |
+| CT-RATE subset download and preprocessing | Done (1,000 train + 100 validation scans) |
 | Phase 1: 3D MAE pretraining | Not started |
 | Phase 2: segmentation benchmark | Not started |
 | Phase 3: report generation and RadGraph evaluation | Not started |
@@ -102,6 +103,17 @@ uv run python scripts/check_transforms.py
 
 # Load batches from the train and validation loaders; builds the cache on first run
 uv run python scripts/check_loaders.py
+
+# Overfit UNETR on one batch; prints loss, Dice, parameters, GPU memory and speed
+uv run python scripts/overfit_one_batch.py
+
+# CT-RATE subset (gated: request access on Hugging Face, then `uv run hf auth login`)
+uv run python scripts/download_ct_rate.py --split train --num-scans 1000
+uv run python scripts/download_ct_rate.py --split valid --num-scans 100
+
+# Preprocess the downloaded CT-RATE scans into one float16 .npy per scan
+uv run python scripts/preprocess_ct_rate.py --split train
+uv run python scripts/preprocess_ct_rate.py --split valid
 ```
 
 Figures and other outputs are written to `outputs/`. The split file is already committed; `scripts/make_msd_lung_split.py` regenerates it identically.
@@ -113,7 +125,9 @@ src/ctvlm/            Installable package
   data/
     transforms.py     Preprocessing and cropping pipelines
     msd_lung.py       Cached datasets and DataLoaders for MSD Lung
-scripts/              Entry points: download, inspection, split, visual checks
+  models/
+    unetr.py          UNETR with ViT-Small and ViT-Base encoder configurations
+scripts/              Entry points: download, inspection, split, preprocessing, checks
 splits/               Fixed data splits (committed)
 DECISIONS.md          Log of design choices and the reasoning behind them
 ```
